@@ -492,8 +492,9 @@ export default class GotQuestionsOnlineLoader extends BaseQuestionLoader {
       solo: "false",
       // Upper TrueDL bound from the requested complexity (0..toTrueDL).
       toTrueDL: String(TO_TRUE_DL[this.complexity]),
-      // Exclude questions with unknown difficulty level
-      // (not strictly honored server-side — packs without TrueDL still appear).
+      // uDL=true includes unrated results alongside matches within the TrueDL range.
+      // Use false for every difficulty, including random, to request rated results only.
+      // Question searches can still return packs without a TrueDL rating.
       uDL: "false",
       // Search text within answers.
       ansSearch: "true",
