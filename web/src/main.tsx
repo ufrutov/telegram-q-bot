@@ -319,7 +319,9 @@ function ChatActions({
   const [message, setMessage] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [confirmation, setConfirmation] = useState("");
+  const [name, setName] = useState("");
   function show(remove = false) {
+    setName(chat.custom_title ?? "");
     setDeleting(remove);
     setConfirmation("");
     setMessage("");
@@ -349,7 +351,7 @@ function ChatActions({
             variant="ghost"
             size="icon"
             disabled={disabled || busy}
-            aria-label={`Manage ${chat.title || "chat"}`}
+            aria-label={`Manage ${chat.display_title || "chat"}`}
           >
             <MoreHorizontal size={18} />
           </Button>
@@ -393,7 +395,7 @@ function ChatActions({
                 <MessageSquare size={20} />
               </span>
               <div>
-                <strong>{chat.title || "Unnamed chat"}</strong>
+                <strong>{chat.display_title || "Unnamed chat"}</strong>
                 <span className="sub mono">
                   {chat.chat_id}
                   {chat.thread_id !== null ? ` / Chat topic ${chat.thread_id}` : ""}
@@ -402,6 +404,45 @@ function ChatActions({
             </div>
             {!deleting ? (
               <>
+                <form
+                  className="mb-6 grid gap-2"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    setName(name.trim());
+                    void change("PATCH", { action: "rename", name: name.trim() });
+                  }}
+                >
+                  <Label htmlFor={`${chat.id}-name`}>Display name</Label>
+                  <div className="flex gap-2">
+                    <Input
+                      id={`${chat.id}-name`}
+                      className="min-w-0"
+                      value={name}
+                      placeholder={chat.title || "Unnamed chat"}
+                      maxLength={128}
+                      aria-describedby={`${chat.id}-name-help`}
+                      disabled={busy}
+                      onChange={(event) => {
+                        setName(event.target.value);
+                        setError("");
+                        setMessage("");
+                      }}
+                    />
+                    <Button
+                      type="submit"
+                      disabled={busy || disabled || name.trim() === (chat.custom_title ?? "")}
+                    >
+                      Save name
+                    </Button>
+                  </div>
+                  <p
+                    className="text-xs text-muted-foreground wrap-anywhere"
+                    id={`${chat.id}-name-help`}
+                  >
+                    Dashboard only. Clear and save to use{" "}
+                    {chat.title ? <>the Telegram name “{chat.title}”</> : "the default name"}.
+                  </p>
+                </form>
                 <h3 className="settings-section-title">Bot behavior</h3>
                 <div className="settings-toggles">
                   {(
@@ -739,7 +780,7 @@ function Overview({ navigate }: { navigate: (values: Record<string, string | nul
                         <MessageSquare size={16} />
                       </span>
                       <span>
-                        <strong>{chat.title || "Unnamed chat"}</strong>
+                        <strong>{chat.display_title || "Unnamed chat"}</strong>
                         <span>{chat.timezone}</span>
                       </span>
                       <span className="schedule-time">{chat.cron_time.slice(0, 5)}</span>
@@ -934,7 +975,7 @@ function ChatList({ params, navigate }: ReturnType<typeof useLocation>) {
                           <MessageSquare size={16} aria-hidden="true" />
                         </span>
                         <span className="chat-identity">
-                          <span>{chat.title || "Unnamed chat"}</span>
+                          <span>{chat.display_title || "Unnamed chat"}</span>
                           <span className="sub mono chat-identifier">
                             {chat.chat_id}
                             {chat.thread_id !== null
@@ -1184,7 +1225,7 @@ function ChatView({ chatId, back }: { chatId: string; back: () => void }) {
           <>
             <div className="page-heading chat-detail-heading">
               <div>
-                <h1>{chat.title || "Unnamed chat"}</h1>
+                <h1>{chat.display_title || "Unnamed chat"}</h1>
                 <p className="mono">
                   {chat.chat_id}
                   {chat.thread_id !== null ? ` / Chat topic ${chat.thread_id}` : " / Main chat"}

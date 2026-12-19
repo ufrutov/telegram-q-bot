@@ -146,7 +146,7 @@ export function SendQuestionPage() {
         for (const result of response.results)
           next.set(result.chatRowId, {
             ...result,
-            title: selected.get(result.chatRowId)?.title || "Unnamed chat",
+            title: selected.get(result.chatRowId)?.display_title || "Unnamed chat",
           });
         return next;
       });
@@ -159,7 +159,7 @@ export function SendQuestionPage() {
         for (const chat of targets)
           next.set(chat.id, {
             chatRowId: chat.id,
-            title: chat.title || "Unnamed chat",
+            title: chat.display_title || "Unnamed chat",
             status: "unknown",
             error: "Check Telegram before starting a new send.",
           });
@@ -442,7 +442,7 @@ export function SendQuestionPage() {
                       <label className="recipient-row" key={chat.id}>
                         <input
                           type="checkbox"
-                          aria-label={`Select ${chat.title || chat.chat_id}`}
+                          aria-label={`Select ${chat.display_title || chat.chat_id}`}
                           checked={selected.has(chat.id)}
                           disabled={sending || (!selected.has(chat.id) && selected.size >= LIMIT)}
                           onChange={() => toggle(chat)}
@@ -451,7 +451,7 @@ export function SendQuestionPage() {
                           <MessageSquare size={16} />
                         </span>
                         <span className="recipient-name">
-                          <strong>{chat.title || "Unnamed chat"}</strong>
+                          <strong>{chat.display_title || "Unnamed chat"}</strong>
                           <span className="mono">
                             {chat.chat_id} ·{" "}
                             {chat.thread_id === null ? "Main chat" : `Chat topic ${chat.thread_id}`}
@@ -513,12 +513,12 @@ export function SendQuestionPage() {
                   {[...selected.values()].map((chat) => (
                     <Badge key={chat.id} variant="secondary">
                       <span>
-                        {chat.title || chat.chat_id}
+                        {chat.display_title || chat.chat_id}
                         {chat.thread_id !== null ? ` / Chat topic ${chat.thread_id}` : ""}
                       </span>
                       <button
                         type="button"
-                        aria-label={`Remove ${chat.title || chat.chat_id}`}
+                        aria-label={`Remove ${chat.display_title || chat.chat_id}`}
                         disabled={sending}
                         onClick={() => toggle(chat)}
                       >

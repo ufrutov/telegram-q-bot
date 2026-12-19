@@ -62,6 +62,16 @@ const mutationSchema = z.discriminatedUnion("action", [
       enabled: z.boolean(),
     })
     .strict(),
+  z
+    .object({
+      action: z.literal("rename"),
+      name: z
+        .string()
+        .trim()
+        .max(128)
+        .regex(/^[^\r\n]*$/),
+    })
+    .strict(),
   z.object({ action: z.literal("delete"), confirmChatId: z.string().regex(/^-?\d+$/) }).strict(),
 ]);
 const complexitySchema = z.enum(["random", "easy", "medium", "hard"]);
@@ -107,7 +117,7 @@ const sendQuestionSchema = z.discriminatedUnion("action", [
 ]);
 const PAGE_SIZE = 25;
 const CHAT_COLUMNS =
-  "id,chat_id,thread_id,title,timezone,is_active,cron_enabled,cron_time,cron_last_sent_at,commands_enabled,answer_buttons_enabled,hint_enabled,created_at,updated_at";
+  "id,chat_id,thread_id,title,custom_title,display_title,timezone,is_active,cron_enabled,cron_time,cron_last_sent_at,commands_enabled,answer_buttons_enabled,hint_enabled,created_at,updated_at";
 const QUESTION_COLUMNS =
   "id,question_id,telegram_message_id,complexity,hint_asked,hint_failed,hint_at,question_answered,created_at";
 
@@ -241,14 +251,18 @@ export default async function dashboard(req: VercelRequest, res: VercelResponse)
         return;
       }
       const body = mutationSchema.safeParse(req.body);
-      if (!body.success || (req.method === "PATCH") !== (body.data.action === "toggle")) {
+      if (!body.success || (req.method === "DELETE") !== (body.data.action === "delete")) {
         res.status(400).json({ error: "Invalid chat action" });
         return;
       }
-      if (body.data.action === "toggle") {
+      if (body.data.action !== "delete") {
+        const changes =
+          body.data.action === "rename"
+            ? { custom_title: body.data.name || null }
+            : { [body.data.field]: body.data.enabled };
         const { data, error } = await supabase
           .from(TABLES.chats)
-          .update({ [body.data.field]: body.data.enabled, updated_at: new Date().toISOString() })
+          .update({ ...changes, updated_at: new Date().toISOString() })
           .eq("id", query.chatId)
           .select(CHAT_COLUMNS)
           .maybeSingle();
@@ -319,7 +333,7 @@ export default async function dashboard(req: VercelRequest, res: VercelResponse)
       const related = ids.length
         ? await supabase
             .from(TABLES.chats)
-            .select("id,title,chat_id,thread_id,timezone")
+            .select("id,display_title,chat_id,thread_id,timezone")
             .in("id", ids)
         : { data: [], error: null };
       if (related.error) throw related.error;
@@ -334,7 +348,7 @@ export default async function dashboard(req: VercelRequest, res: VercelResponse)
         leaders:
           rankings?.map((row) => {
             const chat = chatMap.get(row.chat_id);
-            const title = chat?.title || (chat ? `Chat ${chat.chat_id}` : "Unknown chat");
+            const title = chat?.display_title || (chat ? `Chat ${chat.chat_id}` : "Unknown chat");
             return {
               ...row,
               title: chat?.thread_id != null ? `${title} · Topic ${chat.thread_id}` : title,
@@ -347,7 +361,7 @@ export default async function dashboard(req: VercelRequest, res: VercelResponse)
           return {
             ...question,
             chatRowId,
-            chatTitle: chat?.title || (chat ? `Chat ${chat.chat_id}` : "Unknown chat"),
+            chatTitle: chat?.display_title || (chat ? `Chat ${chat.chat_id}` : "Unknown chat"),
             chatTimezone: chat?.timezone || "UTC",
           };
         }),
@@ -375,16 +389,20 @@ export default async function dashboard(req: VercelRequest, res: VercelResponse)
         // Never interpolate arbitrary input into PostgREST's filter grammar.
         const search = query.search.replace(/[^\p{L}\p{N}\s_-]/gu, "").trim();
         if (search) {
-          request = /^-?\d+$/.test(search)
-            ? request.eq("chat_id", search)
-            : request.ilike("title", `%${search}%`);
+          const filters = [`title.ilike.%${search}%`, `custom_title.ilike.%${search}%`];
+          if (/^-?\d+$/.test(search) && Number.isSafeInteger(Number(search)))
+            filters.push(`chat_id.eq.${search}`);
+          request = request.or(filters.join(","));
         } else {
           res.status(200).json({ items: [], total: 0, page: query.page, pageSize: PAGE_SIZE });
           return;
         }
       }
       const { data, error, count } = await request
-        .order(query.sort, { ascending: query.sort === "title", nullsFirst: false })
+        .order(query.sort === "title" ? "display_title" : query.sort, {
+          ascending: query.sort === "title",
+          nullsFirst: false,
+        })
         .order("id", { ascending: false })
         .range(query.page * PAGE_SIZE, (query.page + 1) * PAGE_SIZE - 1)
         .overrideTypes<ChatCountRow[], { merge: false }>();

@@ -4,6 +4,8 @@ export interface DashboardChat {
   chat_id: number;
   thread_id: number | null;
   title: string | null;
+  custom_title: string | null;
+  display_title: string | null;
   timezone: string;
   is_active: boolean;
   cron_enabled: boolean;
