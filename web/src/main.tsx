@@ -631,7 +631,7 @@ function Leaderboard({
                       : count(row).toLocaleString()}
                   </strong>
                   <span aria-hidden="true" className="leader-track">
-                    <span style={{ width: `${fraction * 100}%` }} />
+                    <span style={{ transform: `scaleX(${fraction})` }} />
                   </span>
                 </button>
               </li>
