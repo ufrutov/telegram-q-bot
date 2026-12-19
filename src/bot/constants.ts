@@ -87,7 +87,6 @@ Telegram-бот для любителей интеллектуальных иг�
 <b>📚 Источники вопросов</b>
 
 • <a href="https://gotquestions.online">gotquestions.online</a>
-• <a href="https://questions.chgk.info">questions.chgk.info</a>
 
 <b>Версия:</b> ${pkg.version}`,
   MENU_TITLE: "❓ Меню:",
