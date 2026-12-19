@@ -21,6 +21,7 @@ export interface ChatCounts {
   hints: number;
 }
 export interface ChatListItem extends DashboardChat {
+  last_activity: { at: string; type: "question" | "hint" | "answer" } | null;
   counts: ChatCounts;
 }
 export interface ChatPage {
@@ -61,7 +62,17 @@ export interface QuestionDetail {
   description: string | null;
 }
 
+export interface ChatLeader {
+  metric: "answers" | "rate";
+  place: number;
+  chat_id: string;
+  answered: number;
+  questions: number;
+  title: string;
+}
+
 export interface OverviewPage {
+  leaders: ChatLeader[] | null;
   counts: { chats: number; scheduled: number; questions: number; answered: number };
   scheduledChats: DashboardChat[];
   recentQuestions: Array<

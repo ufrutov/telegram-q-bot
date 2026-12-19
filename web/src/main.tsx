@@ -39,6 +39,7 @@ import type {
   DashboardQuestion,
   QuestionDetail,
   QuestionPage,
+  ChatLeader,
   OverviewPage,
 } from "../../src/types/dashboard";
 import { Button } from "./components/ui/button";
@@ -75,6 +76,12 @@ import {
   DropdownMenuLabel,
 } from "./components/ui/dropdown-menu";
 import "./style.css";
+
+const activityLabels = {
+  question: "Question sent",
+  hint: "Hint requested",
+  answer: "Answer updated",
+};
 
 function date(value: string | null, timezone?: string): string {
   if (!value) return "Never";
@@ -519,6 +526,74 @@ function ChatActions({
     </>
   );
 }
+function Leaderboard({
+  leaders,
+  metric,
+  openChat,
+}: {
+  leaders: OverviewPage["leaders"];
+  metric: ChatLeader["metric"];
+  openChat: (id: string) => void;
+}) {
+  const rate = metric === "rate";
+  const rows = leaders?.filter((row) => row.metric === metric).sort((a, b) => a.place - b.place);
+  return (
+    <Card className="block min-w-0 gap-0 p-0">
+      <div className="panel-heading">
+        <div>
+          <h2>{rate ? "Highest answer rate" : "Most questions answered"}</h2>
+          <p>
+            {rate
+              ? "Share answered · 10 or more distinct questions."
+              : "Distinct questions answered per chat, all time."}
+          </p>
+        </div>
+      </div>
+      {rows?.length ? (
+        <ol className="leader-list">
+          {rows.map((row) => {
+            const fraction = rate ? row.answered / row.questions : row.answered / rows[0].answered;
+            return (
+              <li key={row.chat_id}>
+                <button className="leader-row" onClick={() => openChat(row.chat_id)}>
+                  <span className="leader-rank">#{row.place}</span>
+                  <span className="leader-name" title={row.title}>
+                    {row.title}
+                  </span>
+                  {rate && (
+                    <span className="leader-ratio">
+                      {row.answered.toLocaleString()} / {row.questions.toLocaleString()}
+                    </span>
+                  )}
+                  <strong>
+                    {rate
+                      ? fraction.toLocaleString(undefined, {
+                          style: "percent",
+                          maximumFractionDigits: 1,
+                        })
+                      : row.answered.toLocaleString()}
+                  </strong>
+                  <span aria-hidden="true" className="leader-track">
+                    <span style={{ width: `${fraction * 100}%` }} />
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      ) : (
+        <p className="panel-empty">
+          {!leaders
+            ? "Rankings unavailable."
+            : rate
+              ? "Chats need 10 distinct questions and at least one answer to qualify."
+              : "No answers recorded yet."}
+        </p>
+      )}
+    </Card>
+  );
+}
+
 function Overview({ navigate }: { navigate: (values: Record<string, string | null>) => void }) {
   const query = useQuery({
     queryKey: ["overview"],
@@ -585,6 +660,16 @@ function Overview({ navigate }: { navigate: (values: Record<string, string | nul
               </Card>
             ))}
           </div>
+          <section className="leaderboards" aria-label="All-time chat rankings">
+            {(["answers", "rate"] as const).map((metric) => (
+              <Leaderboard
+                key={metric}
+                metric={metric}
+                leaders={query.data.leaders}
+                openChat={(chat) => navigate({ view: "chats", chat })}
+              />
+            ))}
+          </section>
           <div className="overview-panels">
             <Card className="activity-panel block gap-0 p-0">
               <div className="panel-heading">
@@ -825,8 +910,8 @@ function ChatList({ params, navigate }: ReturnType<typeof useLocation>) {
                   <TableHead scope="col">Chat / topic</TableHead>
                   <TableHead scope="col">Status</TableHead>
                   <TableHead scope="col">Activity</TableHead>
+                  <TableHead scope="col">Last activity</TableHead>
                   <TableHead scope="col">Daily question</TableHead>
-                  <TableHead scope="col">Last scheduled send</TableHead>
                   <TableHead scope="col">Registered</TableHead>
                   <TableHead scope="col">Actions</TableHead>
                 </TableRow>
@@ -881,22 +966,32 @@ function ChatList({ params, navigate }: ReturnType<typeof useLocation>) {
                         </span>
                       </div>
                     </TableCell>
+                    <TableCell data-label="Last activity">
+                      <time>{date(chat.last_activity?.at ?? null)}</time>
+                      {chat.last_activity && (
+                        <div className="sub">{activityLabels[chat.last_activity.type]}</div>
+                      )}
+                    </TableCell>
                     <TableCell data-label="Daily question">
                       <div className="schedule">
                         <Clock3 size={15} aria-hidden="true" />
                         {chat.cron_enabled ? chat.cron_time.slice(0, 5) : "Off"}
+                        <span title={chat.timezone}>
+                          {chat.timezone.split("/").pop()?.replaceAll("_", " ")}
+                        </span>
                       </div>
-                      <div className="sub">{chat.timezone}</div>
-                    </TableCell>
-                    <TableCell data-label="Last send">
-                      <time>{date(chat.cron_last_sent_at, chat.timezone)}</time>
                       <div className="sub">
-                        {chat.cron_last_sent_at ? "Chat local time" : "No recorded send"}
+                        {chat.cron_last_sent_at ? (
+                          <>
+                            Last sent <time>{date(chat.cron_last_sent_at, chat.timezone)}</time>
+                          </>
+                        ) : (
+                          "No recorded send"
+                        )}
                       </div>
                     </TableCell>
                     <TableCell data-label="Registered">
                       <time>{date(chat.created_at)}</time>
-                      <div className="sub">Your local time</div>
                     </TableCell>
                     <TableCell data-label="Actions">
                       <ChatActions

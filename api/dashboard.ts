@@ -2,7 +2,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { z } from "zod";
 import { getSupabaseClient, TABLES } from "@/services/supabase.js";
-import type { DashboardChat } from "@/types/dashboard.js";
+import type { ChatLeader, ChatListItem, DashboardChat } from "@/types/dashboard.js";
 import { getBotClient } from "@/bot/botClient.js";
 import QuestionLoader from "@/lib/QuestionLoader/QuestionLoader.js";
 import {
@@ -13,7 +13,26 @@ import {
   dashboardDeliveryDependencies,
 } from "@/services/dashboardQuestionDelivery.js";
 
-type ChatCountRow = DashboardChat & Record<"loaded" | "hints", Array<{ count: number }>>;
+type QuestionActivity = {
+  updated_at: string;
+  hint_at: string | null;
+  question_answered: boolean | null;
+};
+
+function lastActivity(row?: QuestionActivity): ChatListItem["last_activity"] {
+  if (!row) return null;
+  const at = row.updated_at;
+  // A hint can also be requested after the answer has been recorded.
+  if (row.hint_at && (!row.question_answered || Date.parse(row.hint_at) === Date.parse(at))) {
+    return { at, type: "hint" };
+  }
+  return { at, type: row.question_answered ? "answer" : "question" };
+}
+
+type ChatCountRow = DashboardChat & { latest: QuestionActivity[] } & Record<
+    "loaded" | "hints",
+    Array<{ count: number }>
+  >;
 
 const querySchema = z.object({
   resource: z
@@ -264,33 +283,39 @@ export default async function dashboard(req: VercelRequest, res: VercelResponse)
           .from(TABLES.questionSends)
           .select("id", { count: "exact", head: true })
           .eq("is_integration_test", false);
-      const [chats, scheduled, questions, answered, scheduledChats, recent] = await Promise.all([
-        supabase.from(TABLES.chats).select("id", { count: "exact", head: true }),
-        supabase
-          .from(TABLES.chats)
-          .select("id", { count: "exact", head: true })
-          .eq("is_active", true)
-          .eq("cron_enabled", true),
-        sends(),
-        supabase.rpc("tq_bot_get_answer_counts", { p_chat_ids: null }),
-        supabase
-          .from(TABLES.chats)
-          .select(CHAT_COLUMNS)
-          .eq("is_active", true)
-          .eq("cron_enabled", true)
-          .order("cron_last_sent_at", { ascending: false, nullsFirst: false })
-          .limit(5),
-        supabase
-          .from(TABLES.questionSends)
-          .select(`${QUESTION_COLUMNS},chat_id`)
-          .eq("is_integration_test", false)
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: false })
-          .limit(6),
-      ]);
+      const [chats, scheduled, questions, answered, scheduledChats, recent, leaders] =
+        await Promise.all([
+          supabase.from(TABLES.chats).select("id", { count: "exact", head: true }),
+          supabase
+            .from(TABLES.chats)
+            .select("id", { count: "exact", head: true })
+            .eq("is_active", true)
+            .eq("cron_enabled", true),
+          sends(),
+          supabase.rpc("tq_bot_get_answer_counts", { p_chat_ids: null }),
+          supabase
+            .from(TABLES.chats)
+            .select(CHAT_COLUMNS)
+            .eq("is_active", true)
+            .eq("cron_enabled", true)
+            .order("cron_last_sent_at", { ascending: false, nullsFirst: false })
+            .limit(5),
+          supabase
+            .from(TABLES.questionSends)
+            .select(`${QUESTION_COLUMNS},chat_id`)
+            .eq("is_integration_test", false)
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .limit(6),
+          supabase.rpc("tq_bot_chat_leaders"),
+        ]);
       for (const result of [chats, scheduled, questions, answered, scheduledChats, recent])
         if (result.error) throw result.error;
-      const ids = [...new Set((recent.data ?? []).map((row) => row.chat_id))];
+      if (leaders.error) console.warn("Chat rankings unavailable", leaders.error.message);
+      const rankings: Omit<ChatLeader, "title">[] | null = leaders.data;
+      const ids = [
+        ...new Set([...(recent.data ?? []), ...(rankings ?? [])].map((row) => row.chat_id)),
+      ];
       const related = ids.length
         ? await supabase
             .from(TABLES.chats)
@@ -306,6 +331,15 @@ export default async function dashboard(req: VercelRequest, res: VercelResponse)
           questions: questions.count ?? 0,
           answered: Number(answered.data?.[0]?.answered ?? 0),
         },
+        leaders:
+          rankings?.map((row) => {
+            const chat = chatMap.get(row.chat_id);
+            const title = chat?.title || (chat ? `Chat ${chat.chat_id}` : "Unknown chat");
+            return {
+              ...row,
+              title: chat?.thread_id != null ? `${title} · Topic ${chat.thread_id}` : title,
+            };
+          }) ?? null,
         scheduledChats: scheduledChats.data ?? [],
         recentQuestions: (recent.data ?? []).map((row) => {
           const chat = chatMap.get(row.chat_id);
@@ -326,12 +360,15 @@ export default async function dashboard(req: VercelRequest, res: VercelResponse)
       let request = supabase
         .from(TABLES.chats)
         .select(
-          `${CHAT_COLUMNS},loaded:${TABLES.questionSends}(count),hints:${TABLES.questionSends}(count)`,
+          `${CHAT_COLUMNS},loaded:${TABLES.questionSends}(count),hints:${TABLES.questionSends}(count),latest:${TABLES.questionSends}(updated_at,hint_at,question_answered)`,
           { count: "exact" },
         )
         .eq("loaded.is_integration_test", false)
         .eq("hints.is_integration_test", false)
-        .eq("hints.hint_asked", true);
+        .eq("hints.hint_asked", true)
+        .eq("latest.is_integration_test", false)
+        .order("updated_at", { referencedTable: "latest", ascending: false })
+        .limit(1, { referencedTable: "latest" });
       if (query.active !== "all") request = request.eq("is_active", query.active === "true");
       if (query.cron !== "all") request = request.eq("cron_enabled", query.cron === "true");
       if (query.search) {
@@ -365,8 +402,9 @@ export default async function dashboard(req: VercelRequest, res: VercelResponse)
         }
       }
 
-      const items = chats.map(({ loaded, hints, ...chat }) => ({
+      const items = chats.map(({ loaded, hints, latest, ...chat }) => ({
         ...chat,
+        last_activity: lastActivity(latest[0]),
         counts: {
           loaded: Number(loaded?.[0]?.count ?? 0),
           answered: answeredByChat.get(chat.id) ?? 0,
