@@ -9,6 +9,7 @@ import {
   getChatInteractionSettings,
   isCallbackEnabled,
 } from "@/services/chatInteractionSettings.js";
+import { sendMenuScreen } from "./commands/menuCommand.js";
 import questionCallback from "./callbacks/questionCallback.js";
 import answerCallback from "./callbacks/answerCallback.js";
 import hintCallback from "./callbacks/hintCallback.js";
@@ -36,6 +37,7 @@ function isCallbackAction(value: unknown): value is CallbackAction {
   if (v.action === "question") return typeof v.complexity === "string";
   if (v.action === "packQuestion") return v.questionId !== undefined;
   if (v.action === "pack") return v.packId !== undefined;
+  if (v.action === "menu" || v.action === "help" || v.action === "info") return true;
   if (v.action === "stats") return true;
   if (v.action === "cronStatus") return true;
   if (v.action === "cronToggle") return typeof v.enable === "boolean";
@@ -80,7 +82,10 @@ export default async function callbackHandler(
   }
 
   if ("action" in parsed) {
-    if (parsed.action === "question") {
+    if (parsed.action === "menu" || parsed.action === "help" || parsed.action === "info") {
+      await bot.answerCallbackQuery(callbackQuery.id);
+      await sendMenuScreen(bot, chatId, threadId, parsed.action);
+    } else if (parsed.action === "question") {
       await questionCallback(bot, redis, callbackQuery, parsed, threadId);
     } else if (parsed.action === "packQuestion") {
       await packQuestionCallback(bot, redis, callbackQuery, parsed, threadId);

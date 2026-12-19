@@ -171,6 +171,9 @@ async function main() {
       if (!commands) {
         requests = [];
         for (const text of [
+          "/start",
+          "/help",
+          "/info",
           "/question",
           "/question 123",
           "/questioneasy",
@@ -191,11 +194,14 @@ async function main() {
           calls.map((c) => c.method),
           ["getMe"],
         );
-        assert.equal(requests.length, 13);
+        assert.equal(requests.length, 16);
       }
       for (const action of [
         { action: "question", complexity: "easy" },
         { action: "packQuestion", questionId: "1" },
+        { action: "menu" },
+        { action: "info" },
+        { action: "help" },
         { action: "stats" },
         { action: "cronStatus" },
         { action: "cronToggle", enable: true },
@@ -231,9 +237,60 @@ async function main() {
           }
         }
     }
+  const replies = {};
+  for (const [name, title] of Object.entries({
+    start: "Добро пожаловать",
+    help: "Справка по командам",
+    info: "Источники вопросов",
+    menu: "Меню",
+  })) {
+    const { bot, calls } = fakeBot();
+    await messageHandler(bot, null, {
+      chat: { id: -123 },
+      message_thread_id: 7,
+      text: "/" + name + "@TestBot",
+    });
+    assert.deepEqual(
+      calls.map((c) => c.method),
+      ["getMe", "sendMessage"],
+    );
+    const [, text, options] = calls[1].args;
+    assert.ok(text.includes(title));
+    assert.equal(options.message_thread_id, 7);
+    if (name === "info") assert.ok(text.includes(require("../package.json").version));
+    replies[name] = calls[1].args;
+  }
+  for (const [name, args] of Object.entries(replies)) {
+    const actions = args[2].reply_markup.inline_keyboard
+      .flat()
+      .map((button) => JSON.parse(button.callback_data));
+    if (name !== "help")
+      assert.ok(actions.some((a) => a.action === "question" && a.complexity === "random"));
+    for (const target of ["menu", "help", "info"]) {
+      if (target === name) continue;
+      const action = actions.find((a) => a.action === target);
+      assert.ok(action, name + " should link to " + target);
+      const { bot, calls } = fakeBot();
+      const query = callback(action);
+      query.message.message_thread_id = 7;
+      await callbackHandler(bot, null, query);
+      assert.deepEqual(
+        calls.map((c) => c.method),
+        ["answerCallbackQuery", "sendMessage"],
+      );
+      assert.deepEqual(calls[1].args, replies[target]);
+    }
+  }
   let { bot, calls } = fakeBot();
   requests = [];
-  for (const text of ["/start", "/statsanything", "/menu@OtherBot", "hello"]) {
+  for (const text of [
+    "/startled",
+    "/helpful",
+    "/information",
+    "/statsanything",
+    "/menu@OtherBot",
+    "hello",
+  ]) {
     await messageHandler(bot, null, { chat: { id: -123 }, text });
   }
   assert.equal(requests.length, 0);

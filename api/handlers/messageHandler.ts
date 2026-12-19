@@ -7,7 +7,7 @@ import type { RedisClientType } from "redis";
 
 import { sendQuestionMessage } from "@/services/questionSender.js";
 import { sendPackMessage } from "@/services/packSender.js";
-import { MESSAGES } from "@/bot/constants.js";
+import { sendMenuScreen } from "./commands/menuCommand.js";
 import { getChatInteractionSettings } from "@/services/chatInteractionSettings.js";
 import cronCommand from "./commands/cronCommand.js";
 import statsCommand from "./commands/statsCommand.js";
@@ -86,71 +86,6 @@ async function handleQuestionCommand(
   );
 }
 
-async function handleMenuCommand(
-  bot: TelegramBot,
-  chatId: number | string,
-  threadId: number | undefined,
-): Promise<void> {
-  const threadOpts = threadId ? { message_thread_id: threadId } : {};
-
-  await bot.sendMessage(chatId, MESSAGES.MENU_TITLE, {
-    ...threadOpts,
-    parse_mode: "MarkdownV2",
-    reply_markup: {
-      inline_keyboard: [
-        [
-          {
-            text: MESSAGES.DIFFICULTY_EASY,
-            callback_data: JSON.stringify({
-              action: "question",
-              complexity: "easy",
-            }),
-          },
-        ],
-        [
-          {
-            text: MESSAGES.DIFFICULTY_MEDIUM,
-            callback_data: JSON.stringify({
-              action: "question",
-              complexity: "medium",
-            }),
-          },
-        ],
-        [
-          {
-            text: MESSAGES.DIFFICULTY_HARD,
-            callback_data: JSON.stringify({
-              action: "question",
-              complexity: "hard",
-            }),
-          },
-        ],
-        [
-          {
-            text: MESSAGES.DIFFICULTY_RANDOM,
-            callback_data: JSON.stringify({
-              action: "question",
-              complexity: "random",
-            }),
-          },
-        ],
-        [
-          {
-            text: MESSAGES.MENU_STATS,
-            callback_data: JSON.stringify({ action: "stats" }),
-          },
-        ],
-        [
-          {
-            text: MESSAGES.MENU_CRON,
-            callback_data: JSON.stringify({ action: "cronStatus" }),
-          },
-        ],
-      ],
-    },
-  });
-}
-
 async function handlePackCommand(
   bot: TelegramBot,
   redis: RedisClientType | null,
@@ -184,9 +119,9 @@ export default async function messageHandler(
   if (!messageText) return;
 
   const match = messageText.match(
-    /^\/(question|questioneasy|questionmedium|questionhard|menu|pack|stats|cron)(?:@([A-Za-z0-9_]+))?(?=\s|$)/,
+    /^\/(question|questioneasy|questionmedium|questionhard|start|help|info|menu|pack|stats|cron)(?:@([A-Za-z0-9_]+))?(?=\s|$)/,
   );
-  if (!match) return; // Includes /start, which remains unimplemented.
+  if (!match) return;
   const command = `/${match[1]}`;
 
   try {
@@ -211,8 +146,13 @@ export default async function messageHandler(
         threadId,
         resolveChatTitle(message.chat),
       );
-    } else if (command === "/menu") {
-      await handleMenuCommand(bot, chatId, threadId);
+    } else if (
+      match[1] === "menu" ||
+      match[1] === "start" ||
+      match[1] === "help" ||
+      match[1] === "info"
+    ) {
+      await sendMenuScreen(bot, chatId, threadId, match[1]);
     } else if (command === "/pack") {
       await handlePackCommand(bot, redis, chatId, normalizedText, threadId);
     }
