@@ -65,7 +65,8 @@ export interface QuestionDetail {
 }
 
 export interface ChatLeader {
-  metric: "answers" | "rate";
+  metric: "answers" | "rate" | "streak";
+  streak: number;
   place: number;
   chat_id: string;
   answered: number;

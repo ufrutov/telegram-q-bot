@@ -567,6 +567,24 @@ function ChatActions({
     </>
   );
 }
+const rankingCopy = {
+  answers: {
+    title: "Most questions answered",
+    description: "Distinct questions answered, all time.",
+    empty: "No answers recorded yet.",
+  },
+  rate: {
+    title: "Highest answer rate",
+    description: "Percentage answered. Minimum 10 distinct questions per chat.",
+    empty: "Chats need 10 distinct questions and at least one answer to qualify.",
+  },
+  streak: {
+    title: "Current answer streak",
+    description: "Consecutive questions answered so far.",
+    empty: "No chats have an active answer streak.",
+  },
+};
+
 function Leaderboard({
   leaders,
   metric,
@@ -576,24 +594,22 @@ function Leaderboard({
   metric: ChatLeader["metric"];
   openChat: (id: string) => void;
 }) {
+  const { title, description, empty } = rankingCopy[metric];
   const rate = metric === "rate";
+  const count = (row: ChatLeader) => (metric === "streak" ? row.streak : row.answered);
   const rows = leaders?.filter((row) => row.metric === metric).sort((a, b) => a.place - b.place);
   return (
-    <Card className="block min-w-0 gap-0 p-0">
+    <Card className="row-span-2 grid min-w-0 grid-rows-subgrid gap-0 p-0">
       <div className="panel-heading">
         <div>
-          <h2>{rate ? "Highest answer rate" : "Most questions answered"}</h2>
-          <p>
-            {rate
-              ? "Share answered · 10 or more distinct questions."
-              : "Distinct questions answered per chat, all time."}
-          </p>
+          <h2>{title}</h2>
+          <p>{description}</p>
         </div>
       </div>
       {rows?.length ? (
         <ol className="leader-list">
           {rows.map((row) => {
-            const fraction = rate ? row.answered / row.questions : row.answered / rows[0].answered;
+            const fraction = rate ? row.answered / row.questions : count(row) / count(rows[0]);
             return (
               <li key={row.chat_id}>
                 <button className="leader-row" onClick={() => openChat(row.chat_id)}>
@@ -612,7 +628,7 @@ function Leaderboard({
                           style: "percent",
                           maximumFractionDigits: 1,
                         })
-                      : row.answered.toLocaleString()}
+                      : count(row).toLocaleString()}
                   </strong>
                   <span aria-hidden="true" className="leader-track">
                     <span style={{ width: `${fraction * 100}%` }} />
@@ -623,13 +639,7 @@ function Leaderboard({
           })}
         </ol>
       ) : (
-        <p className="panel-empty">
-          {!leaders
-            ? "Rankings unavailable."
-            : rate
-              ? "Chats need 10 distinct questions and at least one answer to qualify."
-              : "No answers recorded yet."}
-        </p>
+        <p className="panel-empty">{leaders ? empty : "Rankings unavailable."}</p>
       )}
     </Card>
   );
@@ -701,8 +711,8 @@ function Overview({ navigate }: { navigate: (values: Record<string, string | nul
               </Card>
             ))}
           </div>
-          <section className="leaderboards" aria-label="All-time chat rankings">
-            {(["answers", "rate"] as const).map((metric) => (
+          <section className="leaderboards" aria-label="Chat rankings">
+            {(["answers", "rate", "streak"] as const).map((metric) => (
               <Leaderboard
                 key={metric}
                 metric={metric}

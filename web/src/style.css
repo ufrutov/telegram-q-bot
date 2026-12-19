@@ -364,11 +364,12 @@
   }
   .leaderboards {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 370px), 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 20px;
     margin-bottom: 20px;
   }
   .leaderboards .panel-heading {
+    align-items: flex-start;
     padding-bottom: 6px;
   }
   .leaderboards .panel-empty {
@@ -1121,6 +1122,7 @@
     .overview-stats {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
+    .leaderboards,
     .overview-panels {
       grid-template-columns: 1fr;
     }
