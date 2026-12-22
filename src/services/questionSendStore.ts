@@ -241,9 +241,10 @@ export async function recordHintResult(args: RecordHintResultArgs): Promise<void
     return;
   }
 
+  const hintAt = new Date().toISOString();
   const update: Record<string, unknown> = {
-    hint_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
+    hint_at: hintAt,
+    updated_at: hintAt,
   };
   if (ok) {
     update.hint_asked = true;

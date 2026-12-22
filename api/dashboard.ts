@@ -2,7 +2,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { z } from "zod";
 import { getSupabaseClient, TABLES } from "@/services/supabase.js";
-import type { DashboardChat } from "@/types/dashboard.js";
+import type { ChatLeader, ChatListItem, DashboardChat } from "@/types/dashboard.js";
 import { getBotClient } from "@/bot/botClient.js";
 import QuestionLoader from "@/lib/QuestionLoader/QuestionLoader.js";
 import {
@@ -13,7 +13,26 @@ import {
   dashboardDeliveryDependencies,
 } from "@/services/dashboardQuestionDelivery.js";
 
-type ChatCountRow = DashboardChat & Record<"loaded" | "hints", Array<{ count: number }>>;
+type QuestionActivity = {
+  updated_at: string;
+  hint_at: string | null;
+  question_answered: boolean | null;
+};
+
+function lastActivity(row?: QuestionActivity): ChatListItem["last_activity"] {
+  if (!row) return null;
+  const at = row.updated_at;
+  // A hint can also be requested after the answer has been recorded.
+  if (row.hint_at && (!row.question_answered || Date.parse(row.hint_at) === Date.parse(at))) {
+    return { at, type: "hint" };
+  }
+  return { at, type: row.question_answered ? "answer" : "question" };
+}
+
+type ChatCountRow = DashboardChat & { latest: QuestionActivity[] } & Record<
+    "loaded" | "hints",
+    Array<{ count: number }>
+  >;
 
 const querySchema = z.object({
   resource: z
@@ -28,7 +47,10 @@ const querySchema = z.object({
   search: z.string().trim().max(100).default(""),
   active: z.enum(["all", "true", "false"]).default("all"),
   cron: z.enum(["all", "true", "false"]).default("all"),
-  sort: z.enum(["created_at", "title", "cron_last_sent_at"]).default("created_at"),
+  sort: z
+    .enum(["created_at", "title", "is_active", "last_activity_at", "cron_last_sent_at"])
+    .default("last_activity_at"),
+  direction: z.enum(["asc", "desc"]).optional(),
   cursor: z.string().max(500).optional(),
 });
 const cursorSchema = z.object({
@@ -41,6 +63,16 @@ const mutationSchema = z.discriminatedUnion("action", [
       action: z.literal("toggle"),
       field: z.enum(["cron_enabled", "commands_enabled", "answer_buttons_enabled", "hint_enabled"]),
       enabled: z.boolean(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("rename"),
+      name: z
+        .string()
+        .trim()
+        .max(128)
+        .regex(/^[^\r\n]*$/),
     })
     .strict(),
   z.object({ action: z.literal("delete"), confirmChatId: z.string().regex(/^-?\d+$/) }).strict(),
@@ -88,7 +120,7 @@ const sendQuestionSchema = z.discriminatedUnion("action", [
 ]);
 const PAGE_SIZE = 25;
 const CHAT_COLUMNS =
-  "id,chat_id,thread_id,title,timezone,is_active,cron_enabled,cron_time,cron_last_sent_at,commands_enabled,answer_buttons_enabled,hint_enabled,created_at,updated_at";
+  "id,chat_id,thread_id,title,custom_title,display_title,timezone,is_active,cron_enabled,cron_time,cron_last_sent_at,commands_enabled,answer_buttons_enabled,hint_enabled,created_at,updated_at";
 const QUESTION_COLUMNS =
   "id,question_id,telegram_message_id,complexity,hint_asked,hint_failed,hint_at,question_answered,created_at";
 
@@ -222,14 +254,18 @@ export default async function dashboard(req: VercelRequest, res: VercelResponse)
         return;
       }
       const body = mutationSchema.safeParse(req.body);
-      if (!body.success || (req.method === "PATCH") !== (body.data.action === "toggle")) {
+      if (!body.success || (req.method === "DELETE") !== (body.data.action === "delete")) {
         res.status(400).json({ error: "Invalid chat action" });
         return;
       }
-      if (body.data.action === "toggle") {
+      if (body.data.action !== "delete") {
+        const changes =
+          body.data.action === "rename"
+            ? { custom_title: body.data.name || null }
+            : { [body.data.field]: body.data.enabled };
         const { data, error } = await supabase
           .from(TABLES.chats)
-          .update({ [body.data.field]: body.data.enabled, updated_at: new Date().toISOString() })
+          .update({ ...changes, updated_at: new Date().toISOString() })
           .eq("id", query.chatId)
           .select(CHAT_COLUMNS)
           .maybeSingle();
@@ -264,37 +300,43 @@ export default async function dashboard(req: VercelRequest, res: VercelResponse)
           .from(TABLES.questionSends)
           .select("id", { count: "exact", head: true })
           .eq("is_integration_test", false);
-      const [chats, scheduled, questions, answered, scheduledChats, recent] = await Promise.all([
-        supabase.from(TABLES.chats).select("id", { count: "exact", head: true }),
-        supabase
-          .from(TABLES.chats)
-          .select("id", { count: "exact", head: true })
-          .eq("is_active", true)
-          .eq("cron_enabled", true),
-        sends(),
-        supabase.rpc("tq_bot_get_answer_counts", { p_chat_ids: null }),
-        supabase
-          .from(TABLES.chats)
-          .select(CHAT_COLUMNS)
-          .eq("is_active", true)
-          .eq("cron_enabled", true)
-          .order("cron_last_sent_at", { ascending: false, nullsFirst: false })
-          .limit(5),
-        supabase
-          .from(TABLES.questionSends)
-          .select(`${QUESTION_COLUMNS},chat_id`)
-          .eq("is_integration_test", false)
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: false })
-          .limit(6),
-      ]);
+      const [chats, scheduled, questions, answered, scheduledChats, recent, leaders] =
+        await Promise.all([
+          supabase.from(TABLES.chats).select("id", { count: "exact", head: true }),
+          supabase
+            .from(TABLES.chats)
+            .select("id", { count: "exact", head: true })
+            .eq("is_active", true)
+            .eq("cron_enabled", true),
+          sends(),
+          supabase.rpc("tq_bot_get_answer_counts", { p_chat_ids: null }),
+          supabase
+            .from(TABLES.chats)
+            .select(CHAT_COLUMNS)
+            .eq("is_active", true)
+            .eq("cron_enabled", true)
+            .order("cron_last_sent_at", { ascending: false, nullsFirst: false })
+            .limit(5),
+          supabase
+            .from(TABLES.questionSends)
+            .select(`${QUESTION_COLUMNS},chat_id`)
+            .eq("is_integration_test", false)
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .limit(6),
+          supabase.rpc("tq_bot_chat_leaders"),
+        ]);
       for (const result of [chats, scheduled, questions, answered, scheduledChats, recent])
         if (result.error) throw result.error;
-      const ids = [...new Set((recent.data ?? []).map((row) => row.chat_id))];
+      if (leaders.error) console.warn("Chat rankings unavailable", leaders.error.message);
+      const rankings: Omit<ChatLeader, "title">[] | null = leaders.data;
+      const ids = [
+        ...new Set([...(recent.data ?? []), ...(rankings ?? [])].map((row) => row.chat_id)),
+      ];
       const related = ids.length
         ? await supabase
             .from(TABLES.chats)
-            .select("id,title,chat_id,thread_id,timezone")
+            .select("id,display_title,chat_id,thread_id,timezone")
             .in("id", ids)
         : { data: [], error: null };
       if (related.error) throw related.error;
@@ -306,6 +348,15 @@ export default async function dashboard(req: VercelRequest, res: VercelResponse)
           questions: questions.count ?? 0,
           answered: Number(answered.data?.[0]?.answered ?? 0),
         },
+        leaders:
+          rankings?.map((row) => {
+            const chat = chatMap.get(row.chat_id);
+            const title = chat?.display_title || (chat ? `Chat ${chat.chat_id}` : "Unknown chat");
+            return {
+              ...row,
+              title: chat?.thread_id != null ? `${title} · Topic ${chat.thread_id}` : title,
+            };
+          }) ?? null,
         scheduledChats: scheduledChats.data ?? [],
         recentQuestions: (recent.data ?? []).map((row) => {
           const chat = chatMap.get(row.chat_id);
@@ -313,7 +364,7 @@ export default async function dashboard(req: VercelRequest, res: VercelResponse)
           return {
             ...question,
             chatRowId,
-            chatTitle: chat?.title || (chat ? `Chat ${chat.chat_id}` : "Unknown chat"),
+            chatTitle: chat?.display_title || (chat ? `Chat ${chat.chat_id}` : "Unknown chat"),
             chatTimezone: chat?.timezone || "UTC",
           };
         }),
@@ -326,28 +377,36 @@ export default async function dashboard(req: VercelRequest, res: VercelResponse)
       let request = supabase
         .from(TABLES.chats)
         .select(
-          `${CHAT_COLUMNS},loaded:${TABLES.questionSends}(count),hints:${TABLES.questionSends}(count)`,
+          `${CHAT_COLUMNS},loaded:${TABLES.questionSends}(count),hints:${TABLES.questionSends}(count),latest:${TABLES.questionSends}(updated_at,hint_at,question_answered)`,
           { count: "exact" },
         )
         .eq("loaded.is_integration_test", false)
         .eq("hints.is_integration_test", false)
-        .eq("hints.hint_asked", true);
+        .eq("hints.hint_asked", true)
+        .eq("latest.is_integration_test", false)
+        .order("updated_at", { referencedTable: "latest", ascending: false })
+        .order("id", { referencedTable: "latest", ascending: false })
+        .limit(1, { referencedTable: "latest" });
       if (query.active !== "all") request = request.eq("is_active", query.active === "true");
       if (query.cron !== "all") request = request.eq("cron_enabled", query.cron === "true");
       if (query.search) {
         // Never interpolate arbitrary input into PostgREST's filter grammar.
         const search = query.search.replace(/[^\p{L}\p{N}\s_-]/gu, "").trim();
         if (search) {
-          request = /^-?\d+$/.test(search)
-            ? request.eq("chat_id", search)
-            : request.ilike("title", `%${search}%`);
+          const filters = [`title.ilike.%${search}%`, `custom_title.ilike.%${search}%`];
+          if (/^-?\d+$/.test(search) && Number.isSafeInteger(Number(search)))
+            filters.push(`chat_id.eq.${search}`);
+          request = request.or(filters.join(","));
         } else {
           res.status(200).json({ items: [], total: 0, page: query.page, pageSize: PAGE_SIZE });
           return;
         }
       }
       const { data, error, count } = await request
-        .order(query.sort, { ascending: query.sort === "title", nullsFirst: false })
+        .order(query.sort === "title" ? "display_title" : query.sort, {
+          ascending: query.direction ? query.direction === "asc" : query.sort === "title",
+          nullsFirst: false,
+        })
         .order("id", { ascending: false })
         .range(query.page * PAGE_SIZE, (query.page + 1) * PAGE_SIZE - 1)
         .overrideTypes<ChatCountRow[], { merge: false }>();
@@ -365,8 +424,9 @@ export default async function dashboard(req: VercelRequest, res: VercelResponse)
         }
       }
 
-      const items = chats.map(({ loaded, hints, ...chat }) => ({
+      const items = chats.map(({ loaded, hints, latest, ...chat }) => ({
         ...chat,
+        last_activity: lastActivity(latest[0]),
         counts: {
           loaded: Number(loaded?.[0]?.count ?? 0),
           answered: answeredByChat.get(chat.id) ?? 0,

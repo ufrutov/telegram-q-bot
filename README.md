@@ -233,6 +233,9 @@ repository variable `SUPABASE_URL` and repository secret
 | `/questioneasy`   | Random easy question                                             |
 | `/questionmedium` | Random medium question                                           |
 | `/questionhard`   | Random hard question                                             |
+| `/start`          | Welcome message and quick actions                                |
+| `/help`           | Commands, gameplay and usage examples                            |
+| `/info`           | Bot features, question sources and version                       |
 | `/menu`           | Interactive difficulty selection menu                            |
 | `/pack`           | Display random question pack with interactive keyboard           |
 | `/pack <id>`      | Display specific pack by ID (e.g., `/pack 6449`)                 |
@@ -297,7 +300,7 @@ including on existing rows.
 | `commands_enabled`       | Silently ignore commands and block menu, pack-navigation, statistics, and cron-setting callbacks. |
 | `answer_buttons_enabled` | Hide and disable “Play pack” and “Count answer” buttons on answer messages.                       |
 
-`/start` remains unimplemented and ignored. Answer and Hint buttons remain
+Answer and Hint buttons remain
 available, and scheduled questions still depend on `is_active` and `cron_enabled`.
 “Play pack” requires both flags to be enabled; “Count answer” requires only
 `answer_buttons_enabled`. This setting controls the existing “Count answer”

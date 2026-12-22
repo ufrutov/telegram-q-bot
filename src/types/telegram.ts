@@ -32,6 +32,7 @@ export interface ThreadOpts {
  * - `hintKey` (no action) — user clicked "✨ Подсказка" on a question message
  */
 export type CallbackAction =
+  | { action: "menu" | "help" | "info" }
   | { action: "question"; complexity: Complexity }
   | { action: "packQuestion"; questionId: string | number }
   | { action: "pack"; packId: string | number }

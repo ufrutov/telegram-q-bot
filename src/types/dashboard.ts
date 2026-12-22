@@ -4,6 +4,8 @@ export interface DashboardChat {
   chat_id: number;
   thread_id: number | null;
   title: string | null;
+  custom_title: string | null;
+  display_title: string | null;
   timezone: string;
   is_active: boolean;
   cron_enabled: boolean;
@@ -21,6 +23,7 @@ export interface ChatCounts {
   hints: number;
 }
 export interface ChatListItem extends DashboardChat {
+  last_activity: { at: string; type: "question" | "hint" | "answer" } | null;
   counts: ChatCounts;
 }
 export interface ChatPage {
@@ -61,7 +64,18 @@ export interface QuestionDetail {
   description: string | null;
 }
 
+export interface ChatLeader {
+  metric: "answers" | "rate" | "streak";
+  streak: number;
+  place: number;
+  chat_id: string;
+  answered: number;
+  questions: number;
+  title: string;
+}
+
 export interface OverviewPage {
+  leaders: ChatLeader[] | null;
   counts: { chats: number; scheduled: number; questions: number; answered: number };
   scheduledChats: DashboardChat[];
   recentQuestions: Array<

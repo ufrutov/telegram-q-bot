@@ -10,6 +10,9 @@ import {
   keepPreviousData,
 } from "@tanstack/react-query";
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   ArrowLeft,
   ArrowRight,
   Check,
@@ -39,6 +42,7 @@ import type {
   DashboardQuestion,
   QuestionDetail,
   QuestionPage,
+  ChatLeader,
   OverviewPage,
 } from "../../src/types/dashboard";
 import { Button } from "./components/ui/button";
@@ -75,6 +79,12 @@ import {
   DropdownMenuLabel,
 } from "./components/ui/dropdown-menu";
 import "./style.css";
+
+const activityLabels = {
+  question: "Question sent",
+  hint: "Hint requested",
+  answer: "Answer updated",
+};
 
 function date(value: string | null, timezone?: string): string {
   if (!value) return "Never";
@@ -312,7 +322,9 @@ function ChatActions({
   const [message, setMessage] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [confirmation, setConfirmation] = useState("");
+  const [name, setName] = useState("");
   function show(remove = false) {
+    setName(chat.custom_title ?? "");
     setDeleting(remove);
     setConfirmation("");
     setMessage("");
@@ -342,7 +354,7 @@ function ChatActions({
             variant="ghost"
             size="icon"
             disabled={disabled || busy}
-            aria-label={`Manage ${chat.title || "chat"}`}
+            aria-label={`Manage ${chat.display_title || "chat"}`}
           >
             <MoreHorizontal size={18} />
           </Button>
@@ -386,7 +398,7 @@ function ChatActions({
                 <MessageSquare size={20} />
               </span>
               <div>
-                <strong>{chat.title || "Unnamed chat"}</strong>
+                <strong>{chat.display_title || "Unnamed chat"}</strong>
                 <span className="sub mono">
                   {chat.chat_id}
                   {chat.thread_id !== null ? ` / Chat topic ${chat.thread_id}` : ""}
@@ -395,6 +407,45 @@ function ChatActions({
             </div>
             {!deleting ? (
               <>
+                <form
+                  className="mb-6 grid gap-2"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    setName(name.trim());
+                    void change("PATCH", { action: "rename", name: name.trim() });
+                  }}
+                >
+                  <Label htmlFor={`${chat.id}-name`}>Display name</Label>
+                  <div className="flex gap-2">
+                    <Input
+                      id={`${chat.id}-name`}
+                      className="min-w-0"
+                      value={name}
+                      placeholder={chat.title || "Unnamed chat"}
+                      maxLength={128}
+                      aria-describedby={`${chat.id}-name-help`}
+                      disabled={busy}
+                      onChange={(event) => {
+                        setName(event.target.value);
+                        setError("");
+                        setMessage("");
+                      }}
+                    />
+                    <Button
+                      type="submit"
+                      disabled={busy || disabled || name.trim() === (chat.custom_title ?? "")}
+                    >
+                      Save name
+                    </Button>
+                  </div>
+                  <p
+                    className="text-xs text-muted-foreground wrap-anywhere"
+                    id={`${chat.id}-name-help`}
+                  >
+                    Dashboard only. Clear and save to use{" "}
+                    {chat.title ? <>the Telegram name “{chat.title}”</> : "the default name"}.
+                  </p>
+                </form>
                 <h3 className="settings-section-title">Bot behavior</h3>
                 <div className="settings-toggles">
                   {(
@@ -519,6 +570,84 @@ function ChatActions({
     </>
   );
 }
+const rankingCopy = {
+  answers: {
+    title: "Most questions answered",
+    description: "Distinct questions answered, all time.",
+    empty: "No answers recorded yet.",
+  },
+  rate: {
+    title: "Highest answer rate",
+    description: "Percentage answered. Minimum 10 distinct questions per chat.",
+    empty: "Chats need 10 distinct questions and at least one answer to qualify.",
+  },
+  streak: {
+    title: "Current answer streak",
+    description: "Consecutive questions answered so far.",
+    empty: "No chats have an active answer streak.",
+  },
+};
+
+function Leaderboard({
+  leaders,
+  metric,
+  openChat,
+}: {
+  leaders: OverviewPage["leaders"];
+  metric: ChatLeader["metric"];
+  openChat: (id: string) => void;
+}) {
+  const { title, description, empty } = rankingCopy[metric];
+  const rate = metric === "rate";
+  const count = (row: ChatLeader) => (metric === "streak" ? row.streak : row.answered);
+  const rows = leaders?.filter((row) => row.metric === metric).sort((a, b) => a.place - b.place);
+  return (
+    <Card className="row-span-2 grid min-w-0 grid-rows-subgrid gap-0 p-0">
+      <div className="panel-heading">
+        <div>
+          <h2>{title}</h2>
+          <p>{description}</p>
+        </div>
+      </div>
+      {rows?.length ? (
+        <ol className="leader-list">
+          {rows.map((row) => {
+            const fraction = rate ? row.answered / row.questions : count(row) / count(rows[0]);
+            return (
+              <li key={row.chat_id}>
+                <button className="leader-row" onClick={() => openChat(row.chat_id)}>
+                  <span className="leader-rank">#{row.place}</span>
+                  <span className="leader-name" title={row.title}>
+                    {row.title}
+                  </span>
+                  {rate && (
+                    <span className="leader-ratio">
+                      {row.answered.toLocaleString()} / {row.questions.toLocaleString()}
+                    </span>
+                  )}
+                  <strong>
+                    {rate
+                      ? fraction.toLocaleString(undefined, {
+                          style: "percent",
+                          maximumFractionDigits: 1,
+                        })
+                      : count(row).toLocaleString()}
+                  </strong>
+                  <span aria-hidden="true" className="leader-track">
+                    <span style={{ transform: `scaleX(${fraction})` }} />
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      ) : (
+        <p className="panel-empty">{leaders ? empty : "Rankings unavailable."}</p>
+      )}
+    </Card>
+  );
+}
+
 function Overview({ navigate }: { navigate: (values: Record<string, string | null>) => void }) {
   const query = useQuery({
     queryKey: ["overview"],
@@ -585,6 +714,16 @@ function Overview({ navigate }: { navigate: (values: Record<string, string | nul
               </Card>
             ))}
           </div>
+          <section className="leaderboards" aria-label="Chat rankings">
+            {(["answers", "rate", "streak"] as const).map((metric) => (
+              <Leaderboard
+                key={metric}
+                metric={metric}
+                leaders={query.data.leaders}
+                openChat={(chat) => navigate({ view: "chats", chat })}
+              />
+            ))}
+          </section>
           <div className="overview-panels">
             <Card className="activity-panel block gap-0 p-0">
               <div className="panel-heading">
@@ -654,7 +793,7 @@ function Overview({ navigate }: { navigate: (values: Record<string, string | nul
                         <MessageSquare size={16} />
                       </span>
                       <span>
-                        <strong>{chat.title || "Unnamed chat"}</strong>
+                        <strong>{chat.display_title || "Unnamed chat"}</strong>
                         <span>{chat.timezone}</span>
                       </span>
                       <span className="schedule-time">{chat.cron_time.slice(0, 5)}</span>
@@ -692,6 +831,19 @@ function Overview({ navigate }: { navigate: (values: Record<string, string | nul
     </>
   );
 }
+const chatSortOptions = {
+  created_at: { label: "Registered", desc: "Newest registration", asc: "Oldest registration" },
+  title: { label: "Chat / topic", asc: "Chat title A–Z", desc: "Chat title Z–A" },
+  is_active: { label: "Status", desc: "Active first", asc: "Inactive first" },
+  last_activity_at: { label: "Last activity", desc: "Latest activity", asc: "Oldest activity" },
+  cron_last_sent_at: {
+    label: "Last scheduled send",
+    desc: "Last scheduled send",
+    asc: "Oldest scheduled send",
+  },
+};
+type ChatSort = keyof typeof chatSortOptions;
+
 function ChatList({ params, navigate }: ReturnType<typeof useLocation>) {
   const [search, setSearch] = useState(params.get("search") ?? "");
   useEffect(() => setSearch(params.get("search") ?? ""), [params.get("search")]);
@@ -699,9 +851,46 @@ function ChatList({ params, navigate }: ReturnType<typeof useLocation>) {
     ? params.get("active")!
     : "all";
   const cron = ["true", "false"].includes(params.get("cron") ?? "") ? params.get("cron")! : "all";
-  const sort = ["title", "cron_last_sent_at"].includes(params.get("sort") ?? "")
-    ? params.get("sort")!
-    : "created_at";
+  const requestedSort = params.get("sort");
+  const sort =
+    requestedSort && Object.hasOwn(chatSortOptions, requestedSort)
+      ? (requestedSort as ChatSort)
+      : "last_activity_at";
+  const requestedDirection = params.get("direction");
+  const direction =
+    requestedDirection === "asc" || requestedDirection === "desc"
+      ? requestedDirection
+      : sort === "title"
+        ? "asc"
+        : "desc";
+  function sortHeader(column: ChatSort) {
+    const selected = sort === column;
+    const next = selected
+      ? direction === "asc"
+        ? "desc"
+        : "asc"
+      : column === "title"
+        ? "asc"
+        : "desc";
+    const Icon = !selected ? ArrowUpDown : direction === "asc" ? ArrowUp : ArrowDown;
+    const options = chatSortOptions[column];
+    return (
+      <TableHead
+        scope="col"
+        aria-sort={selected ? (direction === "asc" ? "ascending" : "descending") : undefined}
+      >
+        <button
+          type="button"
+          className="chat-sort"
+          title={options[next]}
+          onClick={() => navigate({ sort: column, direction: next, page: null })}
+        >
+          {options.label}
+          <Icon size={14} aria-hidden="true" />
+        </button>
+      </TableHead>
+    );
+  }
   const page = Math.min(10000, Math.max(0, Number(params.get("page")) || 0));
   const filters = {
     resource: "chats",
@@ -709,6 +898,7 @@ function ChatList({ params, navigate }: ReturnType<typeof useLocation>) {
     active,
     cron,
     sort,
+    direction,
     page: String(Math.floor(page)),
   };
   const query = useQuery({
@@ -792,10 +982,19 @@ function ChatList({ params, navigate }: ReturnType<typeof useLocation>) {
         </Label>
         <Label className="filter">
           Sort by
-          <select value={sort} onChange={(e) => navigate({ sort: e.target.value, page: null })}>
-            <option value="created_at">Newest registration</option>
-            <option value="title">Chat title</option>
-            <option value="cron_last_sent_at">Last scheduled send</option>
+          <select
+            value={`${sort}:${direction}`}
+            onChange={(event) => {
+              const [sort, direction] = event.target.value.split(":");
+              navigate({ sort, direction, page: null });
+            }}
+          >
+            {Object.entries(chatSortOptions).map(([key, options]) => (
+              <optgroup key={key} label={options.label}>
+                <option value={`${key}:desc`}>{options.desc}</option>
+                <option value={`${key}:asc`}>{options.asc}</option>
+              </optgroup>
+            ))}
           </select>
         </Label>
       </div>
@@ -822,12 +1021,12 @@ function ChatList({ params, navigate }: ReturnType<typeof useLocation>) {
               </TableCaption>
               <TableHeader>
                 <TableRow>
-                  <TableHead scope="col">Chat / topic</TableHead>
-                  <TableHead scope="col">Status</TableHead>
+                  {sortHeader("title")}
+                  {sortHeader("is_active")}
                   <TableHead scope="col">Activity</TableHead>
+                  {sortHeader("last_activity_at")}
                   <TableHead scope="col">Daily question</TableHead>
-                  <TableHead scope="col">Last scheduled send</TableHead>
-                  <TableHead scope="col">Registered</TableHead>
+                  {sortHeader("created_at")}
                   <TableHead scope="col">Actions</TableHead>
                 </TableRow>
               </TableHeader>
@@ -849,7 +1048,7 @@ function ChatList({ params, navigate }: ReturnType<typeof useLocation>) {
                           <MessageSquare size={16} aria-hidden="true" />
                         </span>
                         <span className="chat-identity">
-                          <span>{chat.title || "Unnamed chat"}</span>
+                          <span>{chat.display_title || "Unnamed chat"}</span>
                           <span className="sub mono chat-identifier">
                             {chat.chat_id}
                             {chat.thread_id !== null
@@ -881,22 +1080,32 @@ function ChatList({ params, navigate }: ReturnType<typeof useLocation>) {
                         </span>
                       </div>
                     </TableCell>
+                    <TableCell data-label="Last activity">
+                      <time>{date(chat.last_activity?.at ?? null)}</time>
+                      {chat.last_activity && (
+                        <div className="sub">{activityLabels[chat.last_activity.type]}</div>
+                      )}
+                    </TableCell>
                     <TableCell data-label="Daily question">
                       <div className="schedule">
                         <Clock3 size={15} aria-hidden="true" />
                         {chat.cron_enabled ? chat.cron_time.slice(0, 5) : "Off"}
+                        <span title={chat.timezone}>
+                          {chat.timezone.split("/").pop()?.replaceAll("_", " ")}
+                        </span>
                       </div>
-                      <div className="sub">{chat.timezone}</div>
-                    </TableCell>
-                    <TableCell data-label="Last send">
-                      <time>{date(chat.cron_last_sent_at, chat.timezone)}</time>
                       <div className="sub">
-                        {chat.cron_last_sent_at ? "Chat local time" : "No recorded send"}
+                        {chat.cron_last_sent_at ? (
+                          <>
+                            Last sent <time>{date(chat.cron_last_sent_at, chat.timezone)}</time>
+                          </>
+                        ) : (
+                          "No recorded send"
+                        )}
                       </div>
                     </TableCell>
                     <TableCell data-label="Registered">
                       <time>{date(chat.created_at)}</time>
-                      <div className="sub">Your local time</div>
                     </TableCell>
                     <TableCell data-label="Actions">
                       <ChatActions
@@ -1089,7 +1298,7 @@ function ChatView({ chatId, back }: { chatId: string; back: () => void }) {
           <>
             <div className="page-heading chat-detail-heading">
               <div>
-                <h1>{chat.title || "Unnamed chat"}</h1>
+                <h1>{chat.display_title || "Unnamed chat"}</h1>
                 <p className="mono">
                   {chat.chat_id}
                   {chat.thread_id !== null ? ` / Chat topic ${chat.thread_id}` : " / Main chat"}
