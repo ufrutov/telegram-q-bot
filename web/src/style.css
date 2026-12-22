@@ -640,6 +640,20 @@
     font-size: 12px;
     font-weight: 500;
   }
+  .chat-sort {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    cursor: pointer;
+    white-space: nowrap;
+    border-radius: 4px;
+  }
+  .chat-table [aria-sort] .chat-sort,
+  .chat-sort:hover,
+  .chat-sort:focus-visible {
+    color: var(--foreground);
+  }
   .chat-table td {
     border-top: 1px solid var(--border);
     font-size: 12px;

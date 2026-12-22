@@ -10,6 +10,9 @@ import {
   keepPreviousData,
 } from "@tanstack/react-query";
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   ArrowLeft,
   ArrowRight,
   Check,
@@ -828,6 +831,19 @@ function Overview({ navigate }: { navigate: (values: Record<string, string | nul
     </>
   );
 }
+const chatSortOptions = {
+  created_at: { label: "Registered", desc: "Newest registration", asc: "Oldest registration" },
+  title: { label: "Chat / topic", asc: "Chat title A–Z", desc: "Chat title Z–A" },
+  is_active: { label: "Status", desc: "Active first", asc: "Inactive first" },
+  last_activity_at: { label: "Last activity", desc: "Latest activity", asc: "Oldest activity" },
+  cron_last_sent_at: {
+    label: "Last scheduled send",
+    desc: "Last scheduled send",
+    asc: "Oldest scheduled send",
+  },
+};
+type ChatSort = keyof typeof chatSortOptions;
+
 function ChatList({ params, navigate }: ReturnType<typeof useLocation>) {
   const [search, setSearch] = useState(params.get("search") ?? "");
   useEffect(() => setSearch(params.get("search") ?? ""), [params.get("search")]);
@@ -835,9 +851,46 @@ function ChatList({ params, navigate }: ReturnType<typeof useLocation>) {
     ? params.get("active")!
     : "all";
   const cron = ["true", "false"].includes(params.get("cron") ?? "") ? params.get("cron")! : "all";
-  const sort = ["title", "cron_last_sent_at"].includes(params.get("sort") ?? "")
-    ? params.get("sort")!
-    : "created_at";
+  const requestedSort = params.get("sort");
+  const sort =
+    requestedSort && Object.hasOwn(chatSortOptions, requestedSort)
+      ? (requestedSort as ChatSort)
+      : "last_activity_at";
+  const requestedDirection = params.get("direction");
+  const direction =
+    requestedDirection === "asc" || requestedDirection === "desc"
+      ? requestedDirection
+      : sort === "title"
+        ? "asc"
+        : "desc";
+  function sortHeader(column: ChatSort) {
+    const selected = sort === column;
+    const next = selected
+      ? direction === "asc"
+        ? "desc"
+        : "asc"
+      : column === "title"
+        ? "asc"
+        : "desc";
+    const Icon = !selected ? ArrowUpDown : direction === "asc" ? ArrowUp : ArrowDown;
+    const options = chatSortOptions[column];
+    return (
+      <TableHead
+        scope="col"
+        aria-sort={selected ? (direction === "asc" ? "ascending" : "descending") : undefined}
+      >
+        <button
+          type="button"
+          className="chat-sort"
+          title={options[next]}
+          onClick={() => navigate({ sort: column, direction: next, page: null })}
+        >
+          {options.label}
+          <Icon size={14} aria-hidden="true" />
+        </button>
+      </TableHead>
+    );
+  }
   const page = Math.min(10000, Math.max(0, Number(params.get("page")) || 0));
   const filters = {
     resource: "chats",
@@ -845,6 +898,7 @@ function ChatList({ params, navigate }: ReturnType<typeof useLocation>) {
     active,
     cron,
     sort,
+    direction,
     page: String(Math.floor(page)),
   };
   const query = useQuery({
@@ -928,10 +982,19 @@ function ChatList({ params, navigate }: ReturnType<typeof useLocation>) {
         </Label>
         <Label className="filter">
           Sort by
-          <select value={sort} onChange={(e) => navigate({ sort: e.target.value, page: null })}>
-            <option value="created_at">Newest registration</option>
-            <option value="title">Chat title</option>
-            <option value="cron_last_sent_at">Last scheduled send</option>
+          <select
+            value={`${sort}:${direction}`}
+            onChange={(event) => {
+              const [sort, direction] = event.target.value.split(":");
+              navigate({ sort, direction, page: null });
+            }}
+          >
+            {Object.entries(chatSortOptions).map(([key, options]) => (
+              <optgroup key={key} label={options.label}>
+                <option value={`${key}:desc`}>{options.desc}</option>
+                <option value={`${key}:asc`}>{options.asc}</option>
+              </optgroup>
+            ))}
           </select>
         </Label>
       </div>
@@ -958,12 +1021,12 @@ function ChatList({ params, navigate }: ReturnType<typeof useLocation>) {
               </TableCaption>
               <TableHeader>
                 <TableRow>
-                  <TableHead scope="col">Chat / topic</TableHead>
-                  <TableHead scope="col">Status</TableHead>
+                  {sortHeader("title")}
+                  {sortHeader("is_active")}
                   <TableHead scope="col">Activity</TableHead>
-                  <TableHead scope="col">Last activity</TableHead>
+                  {sortHeader("last_activity_at")}
                   <TableHead scope="col">Daily question</TableHead>
-                  <TableHead scope="col">Registered</TableHead>
+                  {sortHeader("created_at")}
                   <TableHead scope="col">Actions</TableHead>
                 </TableRow>
               </TableHeader>

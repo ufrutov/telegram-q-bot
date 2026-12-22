@@ -47,7 +47,10 @@ const querySchema = z.object({
   search: z.string().trim().max(100).default(""),
   active: z.enum(["all", "true", "false"]).default("all"),
   cron: z.enum(["all", "true", "false"]).default("all"),
-  sort: z.enum(["created_at", "title", "cron_last_sent_at"]).default("created_at"),
+  sort: z
+    .enum(["created_at", "title", "is_active", "last_activity_at", "cron_last_sent_at"])
+    .default("last_activity_at"),
+  direction: z.enum(["asc", "desc"]).optional(),
   cursor: z.string().max(500).optional(),
 });
 const cursorSchema = z.object({
@@ -382,6 +385,7 @@ export default async function dashboard(req: VercelRequest, res: VercelResponse)
         .eq("hints.hint_asked", true)
         .eq("latest.is_integration_test", false)
         .order("updated_at", { referencedTable: "latest", ascending: false })
+        .order("id", { referencedTable: "latest", ascending: false })
         .limit(1, { referencedTable: "latest" });
       if (query.active !== "all") request = request.eq("is_active", query.active === "true");
       if (query.cron !== "all") request = request.eq("cron_enabled", query.cron === "true");
@@ -400,7 +404,7 @@ export default async function dashboard(req: VercelRequest, res: VercelResponse)
       }
       const { data, error, count } = await request
         .order(query.sort === "title" ? "display_title" : query.sort, {
-          ascending: query.sort === "title",
+          ascending: query.direction ? query.direction === "asc" : query.sort === "title",
           nullsFirst: false,
         })
         .order("id", { ascending: false })
